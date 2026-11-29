@@ -6,6 +6,7 @@
 // standard SheetJS community build cannot write cell fills.
 import { supabase } from "../../lib/supabaseClient";
 import { isChampionship } from "../../lib/championship";
+import { loadPeopleNumbers } from "./peopleNumbers";
 
 const FILLS = {
   appaloosa: "F1A983", // orange
@@ -52,86 +53,17 @@ export async function exportGateSheets(event, classes) {
   const horsesPromise = backs.length
     ? supabase.from("horses").select("back_number, owner, horse_registrations(club, registration_number)").in("back_number", backs)
     : Promise.resolve({ data: [] });
-  // Riders with their association numbers (schema-v46); pre-migration
-  // databases fall back to the legacy single member number.
-  let ridersRes = await supabase.from("riders").select("name, member_number, rider_registrations(club, registration_number)");
-  if (ridersRes.error) {
-    ridersRes = await supabase.from("riders").select("name, member_number");
-  }
+  const peoplePromise = loadPeopleNumbers(event.id);
   const { data: horses } = await horsesPromise;
-  const riders = ridersRes.data ?? [];
+  const people = await peoplePromise;
   const horseMap = Object.fromEntries((horses ?? []).map((h) => [h.back_number, h]));
 
-  // Second source for rider numbers: what exhibitors typed on their online
-  // entries for THIS event (schema-v35) — covers everyone from before the
-  // registry started filling itself (schema-v46). Staff-only table; this
-  // export runs signed in.
-  const declaredByName = {};
-  try {
-    const { data: regEntries } = await supabase
-      .from("registration_entries")
-      .select("exhibitor, rider_registrations, registrations!inner(event_id, status)")
-      .eq("registrations.event_id", event.id)
-      .eq("registrations.status", "paid");
-    for (const e of regEntries ?? []) {
-      const key = String(e.exhibitor ?? "").trim().toLowerCase();
-      if (!key || !Array.isArray(e.rider_registrations) || !e.rider_registrations.length) continue;
-      if (!declaredByName[key]) declaredByName[key] = e.rider_registrations;
-    }
-  } catch {}
-
-  // Third source: club membership records (schema-v42) — staff and members
-  // keep association numbers current there, including each FAMILY member's
-  // own numbers. Matched by name, approved memberships only.
-  const membershipByName = {};
-  const addMembershipRows = (name, list, legacyAqha) => {
-    const key = String(name ?? "").trim().toLowerCase();
-    if (!key || membershipByName[key]) return;
-    const rows = (Array.isArray(list) && list.length
-      ? list.map((r) => ({ club: r?.club, number: r?.number }))
-      : legacyAqha ? [{ club: "AQHA", number: String(legacyAqha) }] : [])
-      .filter((r) => String(r.club ?? "").trim() && String(r.number ?? "").trim());
-    if (rows.length) membershipByName[key] = rows;
-  };
-  try {
-    const { data: members } = await supabase
-      .from("club_members")
-      .select("member_name, status, association_registrations, aqha_member_number")
-      .eq("status", "approved");
-    (members ?? []).forEach((m) => addMembershipRows(m.member_name, m.association_registrations, m.aqha_member_number));
-  } catch {}
-  try {
-    const { data: people } = await supabase
-      .from("club_member_people")
-      .select("name, association_registrations, aqha_member_number, club_members!inner(status)")
-      .eq("club_members.status", "approved");
-    (people ?? []).forEach((p) => addMembershipRows(p.name, p.association_registrations, p.aqha_member_number));
-  } catch {}
-
-  // One club appears once: the registry wins for a club, then membership
-  // records, then what was typed on the entry — so a number added anywhere
-  // shows up, and updates in one place aren't hidden by blanks in another.
+  // Every association number the site holds for a person ("AQHA 123  PHAA
+  // 456"), else the rider row's old single member number.
   const riderNo = (name) => {
-    const key = String(name ?? "").trim().toLowerCase();
-    if (!key) return "";
-    const r = riders.find((x) => String(x.name ?? "").trim().toLowerCase() === key);
-    const sources = [
-      (r?.rider_registrations ?? []).map((x) => ({ club: x.club, number: x.registration_number })),
-      membershipByName[key] ?? [],
-      (declaredByName[key] ?? []).map((x) => ({ club: x.club, number: x.number })),
-    ];
-    const byClub = new Map();
-    for (const list of sources) {
-      for (const x of list) {
-        const club = String(x.club ?? "").trim();
-        const number = String(x.number ?? "").trim();
-        if (!club || !number) continue;
-        const ck = club.toUpperCase();
-        if (!byClub.has(ck)) byClub.set(ck, `${club} ${number}`);
-      }
-    }
-    if (byClub.size) return [...byClub.values()].join("  ");
-    return r?.member_number ?? "";
+    const list = people.numbersFor(name);
+    if (list.length) return list.map((x) => `${x.club} ${x.number}`).join("  ");
+    return people.legacyNumber(name);
   };
 
   const judgeName = (slot) => {

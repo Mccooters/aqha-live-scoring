@@ -993,6 +993,50 @@ legend in the title rows. Colour fills need `lib/vendor/xlsx-js-style.min.js`
 standard SheetJS community build cannot write styles — do not "upgrade" it
 away). `next.config.mjs` stubs Node built-ins (fs etc.) for that file.
 
+## AQHA result form export ("⇩ AQHA result form")
+
+The results laid out exactly as AQHA's **Approved Show Result Form** (owner's
+example, Nov 2026 — "AQHA results Spring into the Saddle.xlsx"; this is the
+file sent to AQHA). Dashboard button (Setup & data, shows only) opens
+`app/coordinator/AqhaResultForm.js` in the modal: heading fields (type of
+show as approved — free text, e.g. "‘2 x Ltd Judge + Trail’ Class Show";
+affiliate; judge 1/2; location; date — pre-filled from the event and its
+classes), a tick-list of the classes that have results (the site can't know
+which classes AQHA approved, so staff tick them: Paint / Appaloosa / Other
+Breed classes per `breedOfClass()` — now in `lib/classBreed.js` — start
+unticked), a "who goes in the Owners name column" choice, and a yellow list
+of horses with no rego number / people with no AQHA member number (blank on
+the form until fixed in the Registry). Ticks + heading are remembered in
+localStorage: `aqha-result-form:<event id>` per event, and
+`aqha-result-form-defaults` (affiliate, names choice, class NAME → ticked)
+as the starting point for the next show.
+
+Layout lives in `lib/aqhaResultForm.js` (pure — no Supabase — so it can be
+run in Node): title rows 1–6, then one 15-row block per class — "CLASS:"
+name + class number; a three-row heading (Back Number | PLACING J1 |
+PLACING J2 | HORSES NAME IN FULL | HORSE REGO NUMBER | OWNERS NAME | MEMBER
+NUMBER | YOUTH, A/O NAME | YOUTH A/O NO. | OFFICE USE); the placed horses
+in judge 1's order (`classFormRows` — `judgePlacings` per judge: placing
+classes hold the place, scored classes are ranked by score, DQ prints
+"DQ"); unused rows keep the form's printed 1–6 in the placing column up to
+seven rows (more when more horses placed); then "ACTUAL ENTRIES IN CLASS"
+(non-scratched entries). A one-judge show drops the J1 column and uses the
+form's own PLACING column. **Names** follow the example: the person who
+showed goes under OWNERS NAME with their AQHA member number and the Youth,
+A/O columns stay blank (`names = "exhibitor"`); the other choice puts the
+registry owner there and the exhibitor under Youth, A/O. Rego number =
+the horse's AQHA number, else its Paint number ("PH 16792" as on the
+example), else "<club> <number>" (`horseRego`). Member numbers come from
+`app/coordinator/peopleNumbers.js` (`loadPeopleNumbers` — rider registry,
+then membership records, then what was typed on this event's entries;
+shared with the Official scoring export). Sheet2 mirrors the example's
+second sheet: one checking line per horse + exhibitor. Fonts, borders,
+fills, widths and row heights copy the example (written with the vendored
+xlsx-js-style); `withPrintSetup()` then adds what that library can't write
+— landscape, fit to one page wide, a page break every two classes — by
+editing the sheet XML inside the finished file (returns the bytes untouched
+if anything is unexpected).
+
 ## Conventions
 
 - Records are treated as permanent by default: "End event" only flips status
