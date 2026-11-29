@@ -8,11 +8,13 @@ import { isChampionship, looksLikeChampionship, looksLikeSupreme, championshipQu
 import { hasResult, resultOrder, scoreRank } from "../../lib/showPrint";
 import { BREAK_PRESETS, breakState, fmtClock, suggestedBreakLabel } from "../../lib/breakTimer";
 import { suggestHpCategory } from "../../lib/hpCategory";
+import { breedOfClass } from "../../lib/classBreed";
 import { CARD_FAMILIES, CARD_TYPE_ORDER, CARD_TYPE_HINT, cardTypeFor, suggestCardType, isPatternType, layoutFor, patternTotals, fmtHalf } from "../../lib/judgeCards";
 import ImportEntries from "./ImportEntries";
 import ImportClasses from "./ImportClasses";
 import ImportResults from "./ImportResults";
 import ExtrasManager from "./ExtrasManager";
+import AqhaResultForm from "./AqhaResultForm";
 
 // "called" = been through the ring, in EVERY mode (owner's rule, Sept 2026:
 // the gate marshal must be able to call the next horse on a scored class
@@ -182,21 +184,6 @@ const breedLabel = (club) => {
   const key = String(club ?? "").toUpperCase().replace(/[^A-Z]/g, "");
   if (!key) return null;
   return BREED_SUFFIX[key] ?? String(club).trim();
-};
-
-// Which breed a class belongs to, from its name / program heading — "QH Colt
-// 1 year & under", "Paint Bred Mare 4 yrs & over", "APPALOOSA HALTER". A
-// breed-specific class only earns points for THAT breed's leaderboard name
-// (a dual QH/Paint horse's QH halter wins never count for "(Paint)"); a class
-// with no breed in its name (Showmanship, HUS, Trail…) is open to every
-// breed and credits each registration, as before. null = breed-neutral.
-const breedOfClass = (cls) => {
-  const text = `${cls?.program_category ?? ""} ${cls?.name ?? ""}`;
-  if (/\b(paint|phaa|apha)\b/i.test(text)) return "Paint";
-  if (/\b(appaloosa|appy|aaa|aphca)\b/i.test(text)) return "Appaloosa";
-  if (/\b(qh|quarter\s*horse|aqha)\b/i.test(text)) return "QH";
-  if (/\bother\s*breeds?\b/i.test(text)) return "Other Breed";
-  return null;
 };
 
 const fmtBack = (n) => String(n).padStart(3, "0");
@@ -3055,6 +3042,12 @@ export default function Coordinator() {
                   {exportingOfficial ? "Exporting…" : "⇩ Official scoring"}
                 </button>
               )}
+              {!isClinic && (
+                <button className="btn-ghost" onClick={() => openModal("aqhaForm")} disabled={!eventId || classes.length === 0}
+                  title="The results laid out as AQHA's Approved Show Result Form, ready to send to AQHA">
+                  ⇩ AQHA result form
+                </button>
+              )}
               <span style={{ flexBasis: "100%", height: 0 }} />
               <Link href="/coordinator/health" className="btn-ghost" style={TOOL_LINK}>⚙ Health</Link>
               {!isClinic && (
@@ -3712,6 +3705,10 @@ export default function Coordinator() {
 
             {modal.type === "extras" && (
               <ExtrasManager event={currentEvent} onClose={closeModal} />
+            )}
+
+            {modal.type === "aqhaForm" && currentEvent && (
+              <AqhaResultForm event={currentEvent} classes={classes} onClose={closeModal} />
             )}
 
             {modal.type === "event" && (
